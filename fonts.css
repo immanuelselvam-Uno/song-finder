@@ -1,0 +1,7 @@
+@font-face{font-family:"Mukta Malar";font-weight:400;src:url(fonts/mukta-malar-tamil-400-normal.woff2) format("woff2");unicode-range:U+0964-0965,U+0B82-0BFA,U+200C-200D,U+20B9,U+25CC}
+@font-face{font-family:"Mukta Malar";font-weight:500;src:url(fonts/mukta-malar-tamil-500-normal.woff2) format("woff2");unicode-range:U+0964-0965,U+0B82-0BFA,U+200C-200D,U+20B9,U+25CC}
+@font-face{font-family:"Mukta Malar";font-weight:700;src:url(fonts/mukta-malar-tamil-700-normal.woff2) format("woff2");unicode-range:U+0964-0965,U+0B82-0BFA,U+200C-200D,U+20B9,U+25CC}
+@font-face{font-family:"Mukta Malar";font-weight:400;src:url(fonts/mukta-malar-latin-400-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212}
+@font-face{font-family:"Mukta Malar";font-weight:500;src:url(fonts/mukta-malar-latin-500-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212}
+@font-face{font-family:"Mukta Malar";font-weight:700;src:url(fonts/mukta-malar-latin-700-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212}
+@font-face{font-family:"Ubuntu Mono";src:url(fonts/ubuntu-mono-latin-400-normal.woff2) format("woff2")}
