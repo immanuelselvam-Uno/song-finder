@@ -1,7 +1,7 @@
 // The login screen and the band members list.
 {
   const $ = i => document.getElementById(i), show = (i, on) => { $(i).hidden = !on; };
-  const B = window.Band; let started = false, me = null, making = false, stopList = null;
+  const B = window.Band; let started = false, me = null, making = false, stopList = null, people = [];
   const WHY = {
     'auth/invalid-credential': 'That email or password is wrong.', 'auth/wrong-password': 'That email or password is wrong.', 'auth/user-not-found': 'That email or password is wrong.',
     'auth/invalid-email': 'Check the email address.', 'auth/missing-password': 'Type your password.', 'auth/missing-email': 'Type your email address first.', 'auth/weak-password': 'Use a password of at least 6 characters.',
@@ -19,7 +19,7 @@
     B.onUser(u => {
       me = u; note('');
       if (u.state === 'in') {
-        show('gate', false); show('app', true); $('who').textContent = u.name; show('members', u.role === 'owner');
+        show('gate', false); show('app', true); $('who').textContent = u.name; manage(u.role);
         window.setRole(u.role !== 'view', u.name);
         if (!started) { started = true; window.startSongs(); }
         return;
@@ -39,17 +39,24 @@
     $('gresend').onclick = () => run(B.resend, () => note('Sent again.', true));
     for (const i of ['gout1', 'gout2', 'out']) $(i).onclick = () => B.out();
 
-    /* band members: owner only */
-    const ROLE = { owner: 'Owner', edit: 'Can edit', view: 'Can view' };
-    const fail = e => { $('mmsg').textContent = e && e.code === 'invalid_argument' ? 'Only the owner can change this list.' : 'That didn\'t save. Check the internet connection and try again.'; show('mmsg', true); };
+    /* band members: the owner and co-owners. Only the owner can make or remove a co-owner. */
+    const ROLE = { owner: 'Owner', coowner: 'Co-owner', edit: 'Can edit', view: 'Can view' }, RANK = ['owner', 'coowner', 'edit', 'view'];
+    const mayGive = () => me.role === 'owner' ? ['view', 'edit', 'coowner'] : ['view', 'edit'];
+    const options = (s, v) => { s.replaceChildren(...mayGive().map(r => { const o = document.createElement('option'); o.value = r; o.textContent = ROLE[r]; return o; })); s.value = v; };
+    function manage(role) {
+      const can = role === 'owner' || role === 'coowner'; show('members', can);
+      if (!can) { stopList && stopList(); stopList = null; $('mdlg').open && $('mdlg').close(); return; }
+      options($('mr'), 'view'); $('mwhat').textContent = role === 'owner' ? 'A co-owner can edit songs and add or remove band members. Only you can make or remove a co-owner.' : 'You can add and remove band members. Only the owner can make or remove a co-owner.';
+      if (people.length) list(people);
+    }
+    const fail = e => { $('mmsg').textContent = e && e.code === 'invalid_argument' ? 'You don\'t have permission to make that change.' : 'That didn\'t save. Check the internet connection and try again.'; show('mmsg', true); };
     function list(a) {
-      a.sort((x, y) => (y.role === 'owner') - (x.role === 'owner') || x.email.localeCompare(y.email));
+      people = a; a.sort((x, y) => RANK.indexOf(x.role) - RANK.indexOf(y.role) || x.email.localeCompare(y.email));
       $('mlist').replaceChildren(...a.map(m => {
         const li = document.createElement('li'), b = document.createElement('b'); b.textContent = m.email; li.append(b);
-        if (m.role === 'owner') { const s = document.createElement('span'); s.textContent = ROLE.owner; li.append(s); return li; }
+        if (!mayGive().includes(m.role)) { const s = document.createElement('span'); s.textContent = ROLE[m.role] || m.role; li.append(s); return li; }
         const s = document.createElement('select'); s.setAttribute('aria-label', 'Access for ' + m.email);
-        for (const r of ['view', 'edit']) { const o = document.createElement('option'); o.value = r; o.textContent = ROLE[r]; s.append(o); }
-        s.value = m.role; s.onchange = () => B.setMember(m.email, s.value).catch(fail);
+        options(s, m.role); s.onchange = () => B.setMember(m.email, s.value).catch(e => { fail(e); list(people); });
         const x = document.createElement('button'); x.type = 'button'; x.textContent = 'Remove';
         x.onclick = () => { if (x.dataset.sure) B.dropMember(m.email).catch(fail); else { x.dataset.sure = 1; x.textContent = 'Tap again to remove'; setTimeout(() => { delete x.dataset.sure; x.textContent = 'Remove'; }, 4000); } };
         li.append(s, x); return li;

@@ -182,7 +182,7 @@ dialog label .note{font-weight:400}
   <div id="bulk"><h2>Add many at once</h2><p class="note">Choose song files (.txt, .pro, .cho, .chordpro) or a backup made here. A song with the same title is replaced.</p><div class="acts"><button type="button" id="pick">Choose files</button><button type="button" id="bak" hidden>Download a backup</button></div><input type="file" id="files" multiple accept=".txt,.pro,.cho,.chopro,.chordpro,.crd,.json,text/plain" hidden></div>
 </form></dialog>
 <dialog id="mdlg" aria-labelledby="mh"><h2 id="mh" style="font-size:24px">Band members</h2><p class="note">Only people on this list can see the songs.</p>
-<form id="mform"><label for="me">Email<input id="me" type="email" autocomplete="off" placeholder="name@example.com"></label><label for="mr">Access<select id="mr"><option value="view">Can view</option><option value="edit">Can edit</option></select></label><button class="go">Add</button></form><p id="mmsg" role="alert" hidden></p>
+<form id="mform"><label for="me">Email<input id="me" type="email" autocomplete="off" placeholder="name@example.com"></label><label for="mr">Access<select id="mr"><option value="view">Can view</option></select></label><button class="go">Add</button></form><p class="note" id="mwhat"></p><p id="mmsg" role="alert" hidden></p>
 <ul id="mlist"></ul><div id="mbox"><span>Send them this address. No email is sent for you.</span><span id="mlink"></span><button type="button" id="mcopy">Copy an invite message</button></div><button type="button" id="mclose" style="margin-top:14px">Done</button></dialog>
 <div id="toast" role="status" hidden><span id="tt"></span><button id="tu" hidden>Undo</button></div>
 
