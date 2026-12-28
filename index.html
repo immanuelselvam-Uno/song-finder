@@ -301,7 +301,7 @@ const open = id => { location.hash = 'song-' + id; };
 function route() {
   const id = (location.hash.match(/^#song-(\w+)$/) || [])[1], s = id && songs.find(x => x.id === id);
   const was = cur && cur.id;
-  if (s) { if (was !== s.id) { shift = want && want.id === s.id ? want.shift : 0; want = null; scrollTo(0, 0); lead(s); } cur = s; sheet(); lock(); } else { cur = null; if (was) { scrollTo(0, 0); } }
+  if (s) { if (was !== s.id) { if (!slot(from, s.id)) from = slot(today(), s.id) ? today() : ''; shift = want && want.id === s.id ? want.shift : slotShift(slot(from, s.id), s); want = null; scrollTo(0, 0); lead(s); } cur = s; sheet(); lock(); } else { cur = null; if (was) { scrollTo(0, 0); } }
   show('home', !s); show('song', !!s); bar(); chip(); run(); if (!s && tab === 'plan') plan();
 }
 addEventListener('hashchange', route);
@@ -334,7 +334,7 @@ function sheet() {
   $('ct').textContent = chordsOn ? 'Hide chords' : 'Show chords'; $('sheet').className = chordsOn ? '' : 'nc'; $('sheet').style.setProperty('--fs', fs + 'px');
   $('sheet').replaceChildren(...p.secs.map(s => { const x = el('section'); if (s.name) x.append(el('h2', '', s.name)); x.append(...s.rows.map(r => row(r, key))); return x; }), ...(p.secs.length ? [] : [el('p', 'note', mayEdit ? 'No lyrics saved for this song yet. Tap Edit to add them.' : 'No lyrics saved for this song yet.')]));
 }
-const nudge = n => { shift += n; if (Math.abs(shift) > 11) shift = 0; sheet(); lead(cur); };
+const nudge = n => { shift += n; if (Math.abs(shift) > 11) shift = 0; sheet(); lead(cur); keepKey(); };
 $('ku').onclick = () => nudge(1); $('kd').onclick = () => nudge(-1);
 const size = n => { fs = Math.min(40, Math.max(14, fs + n)); store.set('fs', fs); sheet(); };
 $('fu').onclick = () => size(2); $('fd').onclick = () => size(-2);
@@ -407,6 +407,23 @@ const near = (s, way) => Object.keys(sets).filter(d => planned(d).length && (way
 const long = s => date(s).toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', ...(s.slice(0, 4) !== today().slice(0, 4) ? { year: 'numeric' } : {}) });
 const away = s => { const n = Math.round((date(s) - date(today())) / 864e5); return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n === -1 ? 'Yesterday' : n > 0 ? (n < 7 && date(s).getDay() === 0 ? 'This Sunday' : 'In ' + n + ' days') : -n + ' days ago'; };
 const known = x => songs.find(s => s.id === x.id);
+const slot = (d, id) => d ? planned(d).find(x => x.id === id) : null;
+const baseKey = s => Engine.keyOf(s, (ix.rows.find(r => r.song === s) || { p: Engine.parse(s.text) }).p);
+function slotShift(x, s) {                             // the key is what matters: it still comes out right if the saved song is changed later
+  if (!x || !x.shift) return 0; const k = baseKey(s);
+  if (!x.key || !k || Engine.moveKey(k, x.shift) === x.key) return x.shift;
+  for (let n = 0; n < 12; n++) for (const by of [n, -n]) if (Engine.moveKey(k, by) === x.key) return by;
+  return x.shift;
+}
+let kT;
+function keepKey() {                                   // a key change on a scheduled song is remembered for that day
+  const d = from, id = cur.id, by = shift; if (!mayEdit || !slot(d, id)) return;
+  clearTimeout(kT); kT = setTimeout(() => {
+    const s = known({ id }), x = slot(d, id); if (!s || !x || slotShift(x, s) === by) return;
+    const key = Engine.moveKey(baseKey(s), by);
+    keep(d, planned(d).map(y => y.id === id ? { id, title: y.title, shift: by, key } : y)).then(ok => ok && toast((key ? 'Key of ' + key : 'Key change') + ' saved for ' + long(d)));
+  }, 700);
+}
 function go(t) {
   tab = t; document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === t));
   show('stage', t === 'find'); show('find', t === 'find'); show('plan', t === 'plan'); show('add', mayEdit && t === 'find'); if (t === 'plan') plan(); bar();
@@ -418,8 +435,8 @@ function plan() {
   $('pd').textContent = long(day); $('prel').textContent = away(day) + (a.length ? ' · ' + a.length + (a.length === 1 ? ' song' : ' songs') : ''); $('pdate').value = day;
   $('pl').className = sorting ? 'edit' : '';
   $('pl').replaceChildren(...a.map((x, i) => {
-    const s = known(x), li = el('li'), b = el('button', 'o'), row = s && ix.rows.find(r => r.song === s);
-    b.append(el('span', 'n', i + 1), el('b', '', s ? s.title : x.title), el('i', '', s ? Engine.keyOf(s, row.p) : loaded ? 'Deleted' : '')); b.disabled = !s;
+    const s = known(x), li = el('li'), b = el('button', 'o');
+    b.append(el('span', 'n', i + 1), el('b', '', s ? s.title : x.title), el('i', '', s ? Engine.moveKey(baseKey(s), slotShift(x, s)) : loaded ? 'Deleted' : '')); b.disabled = !s;
     b.onclick = () => { from = day; open(s.id); }; li.append(b);
     if (sorting) {
       const t = s ? s.title : x.title, mk = (label, name, off, f) => { const k = el('button', '', label); k.setAttribute('aria-label', name + ' ' + t); k.disabled = off; k.onclick = f; li.append(k); };
@@ -428,14 +445,14 @@ function plan() {
     }
     return li;
   }));
-  show('pnone', !a.length); $('pnone').textContent = !setsIn ? 'Loading the schedule…' : mayEdit ? 'No songs for this day yet.' : 'No songs for this day yet. They\'ll appear here once someone adds them.';
+  show('pnone', !a.length); $('pnone').textContent = !setsIn ? 'Loading the schedule…' : mayEdit ? 'No songs for this day yet. When you change a song\'s key from here, the key is remembered for that day.' : 'No songs for this day yet. They\'ll appear here once someone adds them.';
   show('pacts', mayEdit); show('pedit', a.length > 0); show('pclear', a.length > 0); $('pedit').textContent = sorting ? 'Done' : 'Edit list';
 }
 async function keep(d, list) {                         // an empty list removes the day
-  const old = sets[d], v = { songs: list.map(x => ({ id: x.id, title: x.title })), by: myName, updated: Date.now() };
+  const old = sets[d], v = { songs: list.map(x => ({ id: x.id, title: x.title, ...(x.shift ? { shift: x.shift, key: x.key || '' } : {}) })), by: myName, updated: Date.now() };
   if (list.length) sets[d] = v; else delete sets[d];
   plan(); pickList(); run();
-  try { await (list.length ? db.doc('sets/' + d).set(v) : db.doc('sets/' + d).delete()); }
+  try { await (list.length ? db.doc('sets/' + d).set(v) : db.doc('sets/' + d).delete()); return true; }
   catch (e) { if (old) sets[d] = old; else delete sets[d]; plan(); pickList(); run(); toast(e.code === 'invalid_argument' ? 'You can view the schedule but not change it.' : 'That didn\'t save. Check the internet connection and try again.'); }
 }
 const step = d => { touched = true; day = d; sorting = false; plan(); };
@@ -469,6 +486,7 @@ function connectSets() {
     const firstTime = !setsIn; setsIn = true;
     if (firstTime && !touched && !cur && !on && planned(today()).length) { day = today(); go('plan'); }   // on the day, open straight to its songs
     else if (tab === 'plan') plan();
+    if (firstTime && cur && !from && slot(today(), cur.id)) { from = today(); if (!shift) { shift = slotShift(slot(from, cur.id), cur); sheet(); } }
     pickList(); run();
   }, () => { setsIn = true; if (tab === 'plan') { plan(); $('pnone').textContent = 'The schedule couldn\'t be loaded. Check the internet connection, then reload the page.'; show('pnone', true); } });
 }
@@ -480,7 +498,7 @@ function follow() {
   if (mode !== 'follow' || !now || !now.at || now.at === seenAt || Date.now() - now.at > 4 * 3600e3) return;
   const s = songs.find(x => x.id === now.song); if (!s) return;
   seenAt = now.at; if ($('dlg').open) return;
-  if (cur && cur.id === s.id) { shift = now.shift || 0; sheet(); chip(); } else { want = { id: s.id, shift: now.shift || 0 }; from = planned(today()).some(x => x.id === s.id) ? today() : ''; open(s.id); }
+  if (cur && cur.id === s.id) { shift = now.shift || 0; sheet(); chip(); } else { want = { id: s.id, shift: now.shift || 0 }; from = ''; open(s.id); }
 }
 function chip() { const t = !cur ? '' : mode === 'lead' ? 'Leading: this song is on every screen set to Follow.' : mode === 'follow' && now ? 'Following ' + (now.by || 'the leader') + '.' : ''; $('lct').textContent = t; show('lchip', !!t); }
 function lmode(m) {
@@ -523,7 +541,7 @@ function paint() {
 }
 function bar() {
   const h = hits[0], hidden = cur || tab === 'plan', other = h && h.strong && hidden && !(cur && h.song.id === cur.id);
-  show('bar', on && !!hidden); $('bart').textContent = other ? 'Now sounds like ' + h.song.title : cur ? 'Listening for the next song' : 'Listening'; show('baro', !!other); if (other) $('baro').onclick = () => { from = planned(from || today()).some(x => x.id === h.song.id) ? from || today() : ''; open(h.song.id); };
+  show('bar', on && !!hidden); $('bart').textContent = other ? 'Now sounds like ' + h.song.title : cur ? 'Listening for the next song' : 'Listening'; show('baro', !!other); if (other) $('baro').onclick = () => open(h.song.id);
 }
 function start() {
   if (!SR || /OPR\//.test(navigator.userAgent)) { $('heard').textContent = OTHER; return; }
