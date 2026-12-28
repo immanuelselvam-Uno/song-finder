@@ -67,7 +67,6 @@ h1,h2,p{margin:0}
 @keyframes p{from{transform:scale(.86);opacity:1}to{transform:scale(1.16);opacity:0}}
 #lang{display:flex;background:#ffffff1c;border-radius:12px;padding:3px;margin-top:10px}
 #lang button{border:0;background:transparent;color:#fff;min-width:96px}
-#lang button[data-now]{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:6px;text-decoration-color:var(--hot)}
 #lang button[aria-pressed=true]{background:#fff;color:var(--deep);font-weight:700}
 #heard{max-width:34em;min-height:1.5em;color:#f3dcec}
 </style>
@@ -76,7 +75,7 @@ h1,h2,p{margin:0}
   <nav id="tabs" aria-label="Pages"><button data-t="find" aria-pressed="true">Find a song</button><button data-t="plan" aria-pressed="false">Schedule</button></nav>
   <div id="stage">
     <button id="mic" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="8.5" y="2.5" width="7" height="12" rx="3.5" fill="currentColor"/><path d="M5 11.5a7 7 0 0 0 14 0M12 18.5V22M8.5 22h7"/></svg><span id="mict">Listen</span></button>
-    <div id="lang" role="group" aria-label="Language being sung"><button data-l="auto" aria-pressed="false">Auto</button><button data-l="ta-IN" aria-pressed="true">Tamil</button><button data-l="en-AU" aria-pressed="false">English</button></div>
+    <div id="lang" role="group" aria-label="Language being sung"><button data-l="ta-IN" aria-pressed="true">Tamil</button><button data-l="en-AU" aria-pressed="false">English</button></div>
     <p id="heard" aria-live="polite">Tap Listen while the song is being sung.</p>
   </div>
 </div></div>
@@ -213,6 +212,7 @@ dialog label .note{font-weight:400}
   <h2 id="dh" style="font-size:24px">Add a song</h2>
   <div id="two"><label for="fn">Title<input id="fn" autocomplete="off"></label><label for="fa">Artist<input id="fa" autocomplete="off" placeholder="Optional"></label><label for="fk">Key<input id="fk" autocomplete="off" placeholder="Auto"></label></div>
   <label for="ft">Lyrics and chords<span class="note">Paste from Songlib's Edit screen. ChordPro and plain chords above words work too.</span><textarea id="ft" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
+  <div class="acts" style="align-items:center"><button type="button" id="simp">Simplify chords</button><span class="note" id="simpt" role="status"></span></div>
   <p id="msg" role="alert" hidden></p>
   <div class="acts"><button class="go" id="save">Save song</button><button type="button" id="savem">Save and add another</button><button type="button" id="cancel">Cancel</button><button type="button" id="del" hidden>Delete song</button></div>
   <div id="bulk"><h2>Add many at once</h2><p class="note">Choose song files (.txt, .pro, .cho, .chordpro) or a backup made here. A song with the same title is replaced.</p><div class="acts"><button type="button" id="pick">Choose files</button><button type="button" id="bak" hidden>Download a backup</button></div><input type="file" id="files" multiple accept=".txt,.pro,.cho,.chopro,.chordpro,.crd,.json,text/plain" hidden></div>
@@ -232,7 +232,7 @@ const el = (t, c, x) => { const e = document.createElement(t); if (c) e.classNam
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('sf.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('sf.' + k, JSON.stringify(v)); } catch {} } };
 let db = null, dl = null, mayEdit = true, songs = [], loaded = false, ix = Engine.index([]), cur = null, shift = 0, editing = null, all = false;
 let now = null, want = null, seenAt = 0, myName = '', mode = store.get('live', 'off');
-let fs = store.get('fs', 20), chordsOn = store.get('chords', true), lang = store.get('lang', 'auto');
+let fs = store.get('fs', 20), chordsOn = store.get('chords', true), lang = store.get('lang', 'ta-IN') === 'en-AU' ? 'en-AU' : 'ta-IN';
 
 /* ---------- saved library ---------- */
 const say = t => { $('status').textContent = t; show('status', !!t); };
@@ -347,8 +347,21 @@ async function lock() { try { await navigator.wakeLock?.request('screen'); } cat
 function edit(s) {
   editing = s || null; $('dh').textContent = s ? 'Edit song' : 'Add a song';
   $('fn').value = s ? s.title : ''; $('fa').value = s ? s.artist || '' : ''; $('fk').value = s ? s.key || '' : ''; $('ft').value = s ? s.text : '';
-  show('del', !!s); show('savem', !s); show('bulk', !s); show('msg', false); if (!$('dlg').open) $('dlg').showModal();
+  show('del', !!s); show('savem', !s); show('bulk', !s); show('msg', false); simp(null); if (!$('dlg').open) $('dlg').showModal();
 }
+const SIMP = 'C7 and C/E become C. A# becomes Bb, Gb becomes F#.'; let raw = null;
+function simp(before, t) { raw = before; $('simp').textContent = before ? 'Undo' : 'Simplify chords'; $('simpt').textContent = t || SIMP; }
+$('simp').onclick = () => {
+  if (raw) { $('ft').value = raw.t; $('fk').value = raw.k; return simp(null); }
+  const t = $('ft').value, k = $('fk').value, r = Engine.simplify(t), key = Engine.simplify('{key: ' + k.trim() + '}');
+  if (!r.n && !key.n) return simp(null, 'These chords are already simple.');
+  if (r.n) $('ft').value = r.text; if (key.n) $('fk').value = key.text.slice(6, -1);
+  simp({ t, k }, (r.n || key.n) + ((r.n || key.n) === 1 ? ' chord' : ' chords') + ' changed. Save to keep.');
+};
+$('ft').addEventListener('input', () => {
+  simp(null); if (!/\t/.test($('ft').value)) return;          // pasted from a web page: put each chord back over its word
+  const r = Engine.tidy($('ft').value); $('ft').value = r.text; if (r.key && !$('fk').value.trim()) $('fk').value = r.key;
+});
 const err = t => { $('msg').textContent = t; show('msg', true); };
 async function save(again) {
   const text = $('ft').value.replace(/\s+$/, ''), p = Engine.parse(text), lines = Engine.lyricLines(p);
@@ -513,25 +526,16 @@ const SR = self.SpeechRecognition || self.webkitSpeechRecognition;
 const CHROME = 'The microphone is blocked for this site. Tap the icon beside the web address, allow the microphone, then tap Listen again. Search still works.';
 const APPLE = /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && (navigator.maxTouchPoints > 1 || !/Chrome|CriOS|Edg/.test(navigator.userAgent)));
 const OTHER = 'Listening needs the Chrome browser on an Android phone or a computer. Search works here, and Follow keeps this screen on the band\'s song.';
-let on = false, rec = null, kept = [], live = '', hits = [], mT = 0, lastRun = 0, fails = 0, auto = null, said = 0, lastSure = '', sureAt = 0;
-const count = t => t ? t.trim().split(/\s+/).length : 0;
-const hearing = () => APPLE ? 'en-AU' : auto ? auto.lang : lang;
-function swap(l) {                                      // carry on listening in the other language, keeping what was found
-  if (!l || !on || APPLE) return; store.set('last', l);
-  const r = rec; rec = null; if (r && live) kept.push({ t: live, at: Date.now(), l: r.lang }); try { r && r.abort(); } catch {} live = ''; said = 0; ui(); setTimeout(() => on && !rec && begin(), 250);
-}
-setInterval(() => { if (on && auto) swap(auto.step(Date.now(), said + count(live), null)); }, 1000);
-const heardText = () => { const t = Date.now() - 45000; kept = kept.filter(k => k.at > t); return (kept.filter(k => k.l === hearing()).map(k => k.t).join(' ') + ' ' + live).trim().split(/\s+/).slice(-26).join(' '); };
+let on = false, rec = null, kept = [], live = '', hits = [], mT = 0, lastRun = 0, fails = 0;
+const heardText = () => { const t = Date.now() - 45000; kept = kept.filter(k => k.at > t); return (kept.map(k => k.t).join(' ') + ' ' + live).trim().split(/\s+/).slice(-26).join(' '); };
 function match() {
   clearTimeout(mT); const wait = 450 - (Date.now() - lastRun);
   if (wait > 0) { mT = setTimeout(match, wait); return; }
   lastRun = Date.now(); const t = heardText(); if (!t) return;
   $('heard').textContent = t.split(' ').slice(-12).join(' ');
   const now = Engine.listen(ix, t.split(' ').slice(-10).join(' '));   // the last few words decide when a new song has begun
-  const h = now[0] && now[0].strong ? now : Engine.listen(ix, t), sure = h[0] && h[0].strong;
-  if (h.length && (sure || !(auto && hits[0] && hits[0].strong && Date.now() - sureAt < 45000))) { hits = h; paint(); }   // a guess never replaces a sure find while trying the other language
-  if (sure) sureAt = Date.now();
-  if (auto && sure && (h === now || h[0].song.id !== lastSure)) { lastSure = h[0].song.id; swap(auto.step(Date.now(), said + count(live), h[0])); }
+  const h = now[0] && now[0].strong ? now : Engine.listen(ix, t);
+  if (h.length) { hits = h; paint(); }
 }
 function paint() {
   show('hits', hits.length > 0);
@@ -546,11 +550,11 @@ function bar() {
 function start() {
   if (!SR || /OPR\//.test(navigator.userAgent)) { $('heard').textContent = OTHER; return; }
   if (APPLE && lang === 'ta-IN') { $('heard').textContent = 'Apple devices can\'t listen in Tamil. Listen on an Android phone or a computer with Chrome, and set this screen to Follow.'; return; }
-  kept = []; live = ''; hits = []; said = 0; lastSure = ''; paint(); on = true; fails = 0; auto = lang === 'auto' ? Engine.autoLang(store.get('last', 'ta-IN'), Date.now()) : null; ui();
-  $('heard').textContent = auto && APPLE ? 'Listening in English. Apple devices can\'t listen in Tamil.' : 'Listening…'; begin();
+  kept = []; live = ''; hits = []; paint(); on = true; fails = 0; ui();
+  $('heard').textContent = 'Listening…'; begin();
 }
 function begin() {
-  const r = rec = new SR(); r.lang = hearing(); r.continuous = true; r.interimResults = true;
+  const r = rec = new SR(); r.lang = lang; r.continuous = true; r.interimResults = true;
   let mine = '';
   r.onresult = e => {
     if (r !== rec) return; fails = 0;
@@ -565,13 +569,13 @@ function begin() {
     else if (e.error === 'language-not-supported') stop('This browser can\'t listen in this language. Try Chrome.');
     else if (e.error === 'network' && ++fails > 3) stop('Listening needs the internet and it dropped out. Search still works.');
   };
-  r.onend = () => { if (r !== rec) return; if (mine) { kept.push({ t: mine, at: Date.now(), l: r.lang }); said += count(mine); } live = mine = ''; if (on) setTimeout(() => { if (on && r === rec) begin(); }, fails ? 1200 : 200); };
+  r.onend = () => { if (r !== rec) return; if (mine) kept.push({ t: mine, at: Date.now() }); live = mine = ''; if (on) setTimeout(() => { if (on && r === rec) begin(); }, fails ? 1200 : 200); };
   try { r.start(); } catch { stop(CHROME); }
 }
 function stop(msg) { on = false; const r = rec; rec = null; try { r && r.abort(); } catch {} ui(); bar(); $('heard').textContent = msg || (hits.length ? 'Stopped. Tap Listen to start again.' : 'Tap Listen while the song is being sung.'); }
 function ui() {
   $('mic').classList.toggle('on', on); $('mic').setAttribute('aria-pressed', on); $('mict').textContent = on ? 'Stop' : 'Listen';
-  document.querySelectorAll('#lang button').forEach(b => { b.setAttribute('aria-pressed', b.dataset.l === lang); b.toggleAttribute('data-now', on && lang === 'auto' && b.dataset.l === hearing()); });
+  document.querySelectorAll('#lang button').forEach(b => b.setAttribute('aria-pressed', b.dataset.l === lang));
 }
 $('mic').onclick = () => on ? stop() : start(); $('barx').onclick = () => stop();
 document.querySelectorAll('#lang button').forEach(b => b.onclick = () => { lang = b.dataset.l; store.set('lang', lang); ui(); if (on) { const r = rec, h = hits; rec = null; try { r && r.abort(); } catch {} setTimeout(() => { if (!on) return; start(); hits = h; paint(); }, 250); } });

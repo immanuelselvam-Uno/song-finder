@@ -47,11 +47,35 @@ const Engine = (() => {
   const tokens = l => [...l.matchAll(/\S+/g)].map(m => ({ pos: m.index, t: m[0], c: isChord(m[0]) }));
 
   /* ---------- parsing: Songlib text, ChordPro, or chords above words ---------- */
-  function parse(text) {
-    const lines = (text || '').replace(/\r\n?/g, '\n').replace(/\t/g, '    ').replace(/\u00a0/g, ' ').split('\n');
+  const clean = text => (text || '').replace(/\r\n?/g, '\n').replace(/\t/g, '    ').replace(/\u00a0/g, ' ').split('\n');
+  function kind(lines) {
     const inline = l => [...l.matchAll(/\[([^\]]+)\]/g)].filter(m => isChord(m[1])).length > 0 && !/^\s*\[[^\]]+\]\s*$/.test(l);
-    const pro = lines.some(l => /^\s*\{[^}]*\}\s*$/.test(l)) || lines.some(inline);
-    const dot = lines.some(l => /^\./.test(l) && isChordLine(l.slice(1)));
+    return { pro: lines.some(l => /^\s*\{[^}]*\}\s*$/.test(l)) || lines.some(inline), dot: lines.some(l => /^\./.test(l) && isChordLine(l.slice(1))) };
+  }
+  /* Songs copied from a web page often come as a table: a row of chords, then a row of words, split by tabs.
+     Each chord goes back above the words it sat over. */
+  const alt = t => t.replace(/^([A-G][^\s()]*)\([A-G][^\s()]*\)$/, (m, a) => isChord(a) ? a : m);   // F#m(A): keep the first
+  function tidy(text) {
+    const L = (text || '').replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ').split('\n'), out = []; let key = '';
+    const chords = l => { const c = l.split('\t').map(x => alt(x.trim())); return c.some(isChord) && c.every(x => !x || x.split(/\s+/).every(y => isChord(alt(y)) || MARK.test(y))) ? c : null; };
+    for (let i = 0; i < L.length; i++) {
+      const k = L[i].match(/^\s*key\s*:\s*([A-G][#b♯♭]?m?)\s*$/i); if (k) { key = key || k[1]; continue; }
+      if (/^\s*(current key\s*:|transpose\s*[:–+-]|play in original tune)/i.test(L[i])) continue;
+      const c = chords(L[i]), n = L[i + 1];
+      if (c && n != null && /^\s*current key\s*:/i.test(n)) { i++; continue; }
+      if (!c || !/\t/.test(L[i]) || n == null || !n.trim() || chords(n)) { out.push(L[i].replace(/\s*\t\s*/g, ' ').replace(/\s+$/, '')); continue; }
+      const w = n.split('\t').map(x => x.trim()); let a = '', b = '';
+      while (c.length < w.length) c.unshift(''); while (w.length < c.length) w.unshift('');   // browsers leave out an empty first box
+      for (let j = 0; j < Math.max(c.length, w.length); j++) {
+        const x = c[j] || '', y = w[j] || '', at = Math.max(b ? b.length + 1 : 0, x && a ? a.length + 1 : 0);
+        if (x) a = a.padEnd(at) + x; if (y) b = b.padEnd(x ? at : b ? b.length + 1 : 0) + y;
+      }
+      out.push(a, b); i++;
+    }
+    return { text: out.join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\n+/, ''), key };
+  }
+  function parse(text) {
+    const lines = clean(text), { pro, dot } = kind(lines);
     const meta = {}, secs = [];
     let cur = null, pend = null;
     const sec = name => { cur = { name, rows: [] }; secs.push(cur); };
@@ -72,8 +96,8 @@ const Engine = (() => {
         else if (/^(eoc|eov|eob|end_of_\w+)$/.test(k)) cur = null;
         continue;
       }
-      const h = l.match(/^\s*\[([^\]]+)\]\s*$/) || l.match(/^\s*((?:pre[- ]?chorus|chorus|verse|bridge|intro|outro|tag|ending|interlude|refrain|pallavi|anupallavi|charanam|saranam)\s*\d*)\s*:?\s*$/i);
-      if (h && !(pro && isChord(h[1]))) { flush(); sec(h[1].trim()); continue; }
+      const h = l.match(/^\s*\[([^\]]+)\]\s*$/) || l.match(/^\s*((?:pre[- ]?chorus|chorus|verse|bridge|intro|outro|tag|ending|end|interlude|refrain|pallavi|anupallavi|charanam|saranam)[\s:.-]*\d*)\s*:?\s*$/i);
+      if (h && !(pro && isChord(h[1]))) { flush(); sec(h[1].trim().replace(/\s*:\s*/g, ' ').trim()); continue; }
       if (!l.trim()) { flush(); continue; }
       if (pro && /\[[^\]]+\]/.test(l)) {
         flush();
@@ -95,6 +119,22 @@ const Engine = (() => {
   const N = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
   const SH = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'], FL = ['C','Db','D','Eb','E','F','Gb','G','Ab','A','Bb','B'];
   const pc = n => (N[n[0]] + (/[#♯]/.test(n[1] || '') ? 1 : /[b♭]/.test(n[1] || '') ? 11 : 0)) % 12;
+  // how the band names chords: Bb not A#, Db not C#, Eb not D#, Ab not G#, but F# not Gb. C#m and G#m stay as they are everywhere in the library
+  const MAJ = ['C','Db','D','Eb','E','F','F#','G','Ab','A','Bb','B'], MIN = ['Cm','C#m','Dm','Ebm','Em','Fm','F#m','Gm','G#m','Am','Bbm','Bm'].map(x => x.slice(0, -1));
+  const isMinor = rest => /^(?:m(?!aj)|min|dim|°|ø|-)/.test(rest);
+  const simple = c => c.replace(/^(\(?)([A-G][#b♯♭]?)([^/).]*).*?(\)?)(\.*)$/, (_, o, n, rest, z, dots) => { const m = isMinor(rest); return o + (m ? MIN : MAJ)[pc(n)] + (m ? 'm' : '') + (o && z ? z : '') + dots; });
+  // plain major and minor chords only, each one staying above the same word
+  function simplify(text) {
+    const { pro, dot } = kind(clean(text)); let n = 0;
+    const one = t => { const s = simple(t); if (s !== t) n++; return s; };
+    const out = clean(text).map(l => {
+      if (/^\s*\{\s*key\s*:/i.test(l)) return l.replace(/(:\s*)([A-G][#b♯♭]?m?)(?=\s*\})/, (_, a, k) => a + one(k));
+      if (pro) return /^\s*\[[^\]]+\]\s*$/.test(l) && !isChord(l.trim().slice(1, -1)) ? l : l.replace(/\[([^\]]+)\]/g, (m, t) => isChord(t) ? '[' + one(t) + ']' : m);
+      if (dot ? !/^\./.test(l) : !isChordLine(l)) return l;
+      return (dot ? '.' : '') + (dot ? l.slice(1) : l).replace(/\S+/g, t => isChord(t) ? one(t).padEnd(t.length) : t).replace(/\s+$/, '');
+    });
+    return { text: out.join('\n'), n };
+  }
   const FLATKEYS = new Set(['F','Bb','Eb','Ab','Db','Dm','Gm','Cm','Fm','Bbm','Ebm']);
   function moveKey(key, by) {
     const m = (key || '').match(/^([A-G][#b♯♭]?)(m(?!aj))?/); if (!m) return '';
@@ -105,7 +145,7 @@ const Engine = (() => {
   function moveChord(c, by, key) {
     if (!by || !isChord(c)) return c;
     const flat = FLATKEYS.has(moveKey(key, by));
-    return c.replace(/^(\(?)([A-G][#b♯♭]?)/, (_, p, n) => p + (flat ? FL : SH)[(pc(n) + by + 120) % 12])
+    return c.replace(/^(\(?)([A-G][#b♯♭]?)([^/)]*)/, (_, p, n, rest) => p + (isMinor(rest) ? MIN : MAJ)[(pc(n) + by + 120) % 12] + rest)
             .replace(/\/([A-G][#b♯♭]?)/, (_, n) => '/' + (flat ? FL : SH)[(pc(n) + by + 120) % 12]);
   }
   // the key: what the song says, else a Guide row's first chord, else the key its chords fit best
@@ -223,35 +263,6 @@ const Engine = (() => {
     const strong = c[0].a >= 11 && (lead >= .14 || (c.length === 1 && c[0].a / q.length > .5));
     return c.slice(0, 3).filter((o, i) => o.a >= 6 && o.s > .45).map((o, i) => ({ song: o.r.song, score: o.s, strong: i === 0 && strong, line: bestLine(o.r, q) }));
   }
-  /* ---------- which language is being sung ----------
-     A browser listens in one language at a time. Auto stays with the language that finds songs,
-     and tries the other when nothing certain has been found for a few seconds. */
-  const COMMON = new Set('the you is and my of to in lord god your i me for we our all be on that this with are he who so'.split(' '));
-  const share = t => { const w = (t || '').toLowerCase().match(/[a-z']+/g) || []; return [w.filter(x => COMMON.has(x)).length, w.length]; };
-  const english = song => { const [a, b] = share(lyricLines(parse(song.text)).join(' ')); return a / Math.max(1, b) > .12; };
-  function lineLang(song, line) {                      // '' when the line alone can't tell
-    const [a, b] = share(line);
-    if (a >= 2 || (a && a / b > .2)) return 'en-AU';
-    return !a && b > 1 && !english(song) ? 'ta-IN' : '';
-  }
-  function autoLang(first, t0) {
-    let lang = first, at = t0, base = 0, sure = false, tries = 0;
-    const other = () => lang === 'ta-IN' ? 'en-AU' : 'ta-IN';
-    const go = t => { lang = other(); at = t; base = 0; return lang; };
-    return {
-      get lang() { return lang; },
-      // t: now. said: words heard since listening in this language began. hit: a certain match, if there is one
-      step(t, said, hit) {
-        if (hit) {
-          tries = 0; sure = true; at = t; base = said;
-          const l = lineLang(hit.song, hit.line); return l && l !== lang ? go(t) : '';
-        }
-        const slow = Math.min(2.5, 1 + Math.max(0, tries - 1) * .5), n = said - base;
-        if (n >= (sure ? 14 : 9) && t - at >= (sure ? 7000 : 6000) * slow || !n && t - at >= 12000 * slow) { tries++; sure = false; return go(t); }
-        return '';
-      },
-    };
-  }
-  return { english, lineLang, autoLang, fold, words, parse, lyricLines, isChord, isChordLine, moveKey, moveChord, keyOf, index, search, listen };
+  return { simplify, tidy, fold, words, parse, lyricLines, isChord, isChordLine, moveKey, moveChord, keyOf, index, search, listen };
 })();
 if (typeof module !== 'undefined') module.exports = Engine;
