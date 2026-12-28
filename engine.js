@@ -223,6 +223,35 @@ const Engine = (() => {
     const strong = c[0].a >= 11 && (lead >= .14 || (c.length === 1 && c[0].a / q.length > .5));
     return c.slice(0, 3).filter((o, i) => o.a >= 6 && o.s > .45).map((o, i) => ({ song: o.r.song, score: o.s, strong: i === 0 && strong, line: bestLine(o.r, q) }));
   }
-  return { fold, words, parse, lyricLines, isChord, isChordLine, moveKey, moveChord, keyOf, index, search, listen };
+  /* ---------- which language is being sung ----------
+     A browser listens in one language at a time. Auto stays with the language that finds songs,
+     and tries the other when nothing certain has been found for a few seconds. */
+  const COMMON = new Set('the you is and my of to in lord god your i me for we our all be on that this with are he who so'.split(' '));
+  const share = t => { const w = (t || '').toLowerCase().match(/[a-z']+/g) || []; return [w.filter(x => COMMON.has(x)).length, w.length]; };
+  const english = song => { const [a, b] = share(lyricLines(parse(song.text)).join(' ')); return a / Math.max(1, b) > .12; };
+  function lineLang(song, line) {                      // '' when the line alone can't tell
+    const [a, b] = share(line);
+    if (a >= 2 || (a && a / b > .2)) return 'en-AU';
+    return !a && b > 1 && !english(song) ? 'ta-IN' : '';
+  }
+  function autoLang(first, t0) {
+    let lang = first, at = t0, base = 0, sure = false, tries = 0;
+    const other = () => lang === 'ta-IN' ? 'en-AU' : 'ta-IN';
+    const go = t => { lang = other(); at = t; base = 0; return lang; };
+    return {
+      get lang() { return lang; },
+      // t: now. said: words heard since listening in this language began. hit: a certain match, if there is one
+      step(t, said, hit) {
+        if (hit) {
+          tries = 0; sure = true; at = t; base = said;
+          const l = lineLang(hit.song, hit.line); return l && l !== lang ? go(t) : '';
+        }
+        const slow = Math.min(2.5, 1 + Math.max(0, tries - 1) * .5), n = said - base;
+        if (n >= (sure ? 14 : 9) && t - at >= (sure ? 7000 : 6000) * slow || !n && t - at >= 12000 * slow) { tries++; sure = false; return go(t); }
+        return '';
+      },
+    };
+  }
+  return { english, lineLang, autoLang, fold, words, parse, lyricLines, isChord, isChordLine, moveKey, moveChord, keyOf, index, search, listen };
 })();
 if (typeof module !== 'undefined') module.exports = Engine;
